@@ -284,6 +284,8 @@ Ansible установлен на compute-vm
 
 <img width="1920" height="926" alt="2026-12-23_13-24-46" src="https://github.com/user-attachments/assets/63ce18fc-fb40-422d-87f2-987cebacf60b" />
 
+<img width="1443" height="598" alt="2026-12-23_13-38-13" src="https://github.com/user-attachments/assets/727d98cb-3bf7-42ee-8deb-886e8ab734f1" />
+
 ## 9. Соответствие требованиям задачи
 
 <img width="739" height="425" alt="2026-12-23_16-50-54" src="https://github.com/user-attachments/assets/a7faef84-c932-4814-a9cc-8599f71116a6" />
@@ -299,4 +301,4 @@ Ansible установлен на compute-vm
 ✅ Nginx reverse proxy обеспечивает доступ к Zabbix из интернета
 
 
-<img width="1443" height="598" alt="2026-12-23_13-38-13" src="https://github.com/user-attachments/assets/727d98cb-3bf7-42ee-8deb-886e8ab734f1" />
+
