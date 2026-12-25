@@ -295,8 +295,7 @@ Ansible установлен на compute-vm
 ## 10. Структура Terraform
 
 balancer.tf 
-
-'''bash
+---
 resource "yandex_lb_target_group" "web" {
   name = "web-tg-v5"
 
@@ -339,11 +338,8 @@ resource "yandex_lb_network_load_balancer" "web" {
   }
 }
 
-'''
-
 compute.tf
-
-'''bash
+---
 data "yandex_compute_image" "ubuntu" {
   family    = "ubuntu-2204-lts"
   folder_id = "standard-images"
@@ -355,7 +351,7 @@ locals {
     project = "diplom"
     owner   = "student"
   }
-  # Формат метаданных ssh-keys для Yandex Cloud: "username:ssh-key"
+  ### Формат метаданных ssh-keys для Yandex Cloud: "username:ssh-key"
   ssh_keys = "admin:${var.ssh_public_key}"
 }
 
@@ -625,8 +621,7 @@ output "nlb_public_ip" {
 '''
 
 security_groups.tf
-
-''' bash
+---
 resource "yandex_vpc_security_group" "sg_bastion" {
   name       = "sg-bastion-v5"
   network_id = local.vpc_id
@@ -768,10 +763,9 @@ resource "yandex_vpc_security_group" "sg_kibana" {
     v4_cidr_blocks = ["0.0.0.0/0"]
   }
 }
-'''
 
 variables.tf
-'''bash
+---
 variable "cloud_id" {
   description = "Yandex Cloud ID"
   type        = string
@@ -826,7 +820,6 @@ provider "yandex" {
   folder_id                = var.folder_id
   zone                     = var.default_zone
 }
-'''
 
 ## 11. Решение ansible
 
