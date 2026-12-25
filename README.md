@@ -96,9 +96,9 @@ web2 | CHANGED | rc=0 >>
 ## Проверка HTTP-ответа:
 
 ssh bastion 'curl -s -o /dev/null -w "HTTP %{http_code}\n" http://10.99.2.22/'
-# HTTP 200
+### HTTP 200
 ssh bastion 'curl -s -o /dev/null -w "HTTP %{http_code}\n" http://10.99.3.16/'
-# HTTP 200
+### HTTP 200
 
 ## 4.2. Fluent Bit (сбор логов)
 
@@ -831,7 +831,7 @@ provider "yandex" {
 ## 11. Решение ansible
 
 hosts.yml
-'''bash
+---
 all:
   children:
     jump_hosts:
@@ -872,7 +872,696 @@ all:
           ansible_host: 153.51.189.20
           ansible_user: ubuntu
           ansible_ssh_private_key_file: /home/user/.ssh/diploma
-'''
+
+configure_zabbix_frontend.yml 
+---
+- name: Configure Zabbix frontend manually (bypass web installer)
+  hosts: zabbix
+  become: yes
+  gather_facts: no
+
+  vars:
+    db_name: "zabbix"
+    db_user: "zabbix"
+    db_password: "zabbix_password_diplom"
+    zabbix_server_host: "127.0.0.1"
+    zabbix_server_port: "10051"
+
+  tasks:
+    - name: Create Zabbix web configuration directory
+      file:
+        path: /etc/zabbix/web
+        state: directory
+        mode: '0755'
+
+    - name: Create Zabbix frontend configuration file
+      copy:
+        dest: /etc/zabbix/web/zabbix.conf.php
+        content: |
+          <?php
+          // Zabbix GUI configuration file.
+          global $DB;
+
+          $DB['TYPE']     = 'POSTGRESQL';
+          $DB['SERVER']   = '{{ zabbix_server_host }}';
+          $DB['PORT']     = '5432';
+          $DB['DATABASE'] = '{{ db_name }}';
+          $DB['USER']     = '{{ db_user }}';
+          $DB['PASSWORD'] = '{{ db_password }}';
+
+          // Schema name. Used for PostgreSQL.
+          $DB['SCHEMA'] = '';
+
+          // Used for TLS connection.
+          $DB['ENCRYPTION'] = false;
+          $DB['KEY_FILE'] = '';
+          $DB['CERT_FILE'] = '';
+          $DB['CA_FILE'] = '';
+          $DB['VERIFY_HOST'] = false;
+          $DB['CIPHER_LIST'] = '';
+
+          // Vault configuration. Used for vault secrets.
+          $DB['VAULT_URL'] = '';
+          $DB['VAULT_DB_PATH'] = '';
+          $DB['VAULT_TOKEN'] = '';
+          $DB['VAULT_CERT_PATH'] = '';
+          $DB['VAULT_KEY_PATH'] = '';
+
+          $ZBX_SERVER = '{{ zabbix_server_host }}';
+          $ZBX_SERVER_PORT = '{{ zabbix_server_port }}';
+          $ZBX_SERVER_NAME = 'zabbix';
+
+          $IMAGE_FORMAT_DEFAULT = IMAGE_FORMAT_PNG;
+
+          // Uncomment this block only if you are using Elasticsearch.
+          // Elasticsearch url (can be string if same url is used for all types).
+          //$HISTORY['url'] = [
+          //    'uint' => 'http://localhost:9200',
+          //    'text' => 'http://localhost:9200'
+          //];
+          // Value types stored in Elasticsearch.
+          //$HISTORY['types'] = ['uint', 'text'];
+
+          // Used for SAML authentication.
+          // Uncomment to override the default paths to SP private key, SP and IdP X.509 certificates, and to set extra settings.
+          //$SSO['SP_KEY'] = 'conf/certs/sp.key';
+          //$SSO['SP_CERT'] = 'conf/certs/sp.crt';
+          //$SSO['IDP_CERT'] = 'conf/certs/idp.crt';
+          //$SSO['SETTINGS'] = [];
+        mode: '0644'
+        owner: www-data
+        group: www-data
+
+    - name: Restart PHP-FPM to apply configuration
+      service:
+        name: php8.1-fpm
+        state: restarted
+
+    - name: Restart Nginx
+      service:
+        name: nginx
+        state: restarted
+
+    - name: Display login credentials
+      debug:
+        msg: |
+          Zabbix frontend is now configured!
+          
+          Open your browser and go to: http://{{ ansible_host }}
+          
+          Login credentials:
+          - Username: Admin
+          - Password: zabbix
+
+create_zabbix_conf.yml 
+---
+- name: Create Zabbix frontend configuration file
+  hosts: zabbix
+  become: yes
+  gather_facts: no
+
+  tasks:
+    - name: Create /etc/zabbix directory
+      file:
+        path: /etc/zabbix
+        state: directory
+        mode: '0755'
+
+    - name: Create zabbix.conf.php with correct DB credentials
+      copy:
+        dest: /etc/zabbix/zabbix.conf.php
+        content: |
+          <?php
+          // Zabbix GUI configuration file.
+          global $DB;
+
+          $DB['TYPE']     = 'POSTGRESQL';
+          $DB['SERVER']   = '127.0.0.1';
+          $DB['PORT']     = '5432';
+          $DB['DATABASE'] = 'zabbix';
+          $DB['USER']     = 'zabbix';
+          $DB['PASSWORD'] = 'zabbix_password_diplom';
+
+          $DB['SCHEMA'] = '';
+          $DB['ENCRYPTION'] = false;
+          $DB['KEY_FILE'] = '';
+          $DB['CERT_FILE'] = '';
+          $DB['CA_FILE'] = '';
+          $DB['VERIFY_HOST'] = false;
+          $DB['CIPHER_LIST'] = '';
+
+          $ZBX_SERVER      = '127.0.0.1';
+          $ZBX_SERVER_PORT  = '10051';
+          $ZBX_SERVER_NAME  = 'zabbix';
+
+          $IMAGE_FORMAT_DEFAULT = IMAGE_FORMAT_PNG;
+        mode: '0640'
+        owner: root
+        group: www-data
+
+    - name: Restart PHP-FPM and Nginx
+      service:
+        name: "{{ item }}"
+        state: restarted
+      loop:
+        - php8.1-fpm
+        - nginx
+
+install_elasticsearch.yml 
+---
+- name: Install OpenSearch (Elasticsearch alternative)
+  hosts: elasticsearch
+  become: yes
+  gather_facts: yes
+
+  vars:
+    opensearch_version: "2.19.9"
+
+  tasks:
+    - name: Install prerequisites
+      apt:
+        name:
+          - apt-transport-https
+          - ca-certificates
+          - curl
+          - gnupg
+          - wget
+          - openjdk-11-jdk-headless
+        state: present
+
+    - name: Set vm.max_map_count for OpenSearch
+      sysctl:
+        name: vm.max_map_count
+        value: '262144'
+        state: present
+        reload: yes
+
+    - name: Import OpenSearch GPG key
+      apt_key:
+        url: https://artifacts.opensearch.org/publickeys/opensearch.pgp
+        state: present
+
+    - name: Add OpenSearch repository
+      apt_repository:
+        repo: "deb https://artifacts.opensearch.org/releases/bundle/opensearch/2.x/apt stable main"
+        state: present
+
+    - name: Update apt cache
+      apt:
+        update_cache: yes
+
+    - name: Install OpenSearch with admin password
+      shell: |
+        OPENSEARCH_INITIAL_ADMIN_PASSWORD='MyStrongP@ssw0rd!' apt-get install -y opensearch
+      environment:
+        OPENSEARCH_INITIAL_ADMIN_PASSWORD: 'MyStrongP@ssw0rd!'
+      register: install_result
+      failed_when: install_result.rc != 0
+
+    - name: Configure OpenSearch heap size
+      copy:
+        dest: /etc/opensearch/jvm.options.d/heap.options
+        content: |
+          -Xms1g
+          -Xmx1g
+        mode: '0644'
+
+    - name: Configure OpenSearch network settings
+      lineinfile:
+        path: /etc/opensearch/opensearch.yml
+        regexp: "^#?{{ item.key }}:"
+        line: "{{ item.key }}: {{ item.value }}"
+      loop:
+        - { key: "network.host", value: "0.0.0.0" }
+        - { key: "http.port", value: "9200" }
+        - { key: "cluster.name", value: "diplom-cluster" }
+        - { key: "node.name", value: "opensearch-node" }
+        - { key: "discovery.type", value: "single-node" }
+
+    - name: Disable OpenSearch security plugin
+      shell: |
+        if [ -f /usr/share/opensearch/plugins/opensearch-security/tools/install_demo_configuration.sh ]; then
+          echo "Security plugin exists"
+        fi
+        echo "plugins.security.disabled: true" >> /etc/opensearch/opensearch.yml
+      ignore_errors: yes
+
+    - name: Reload systemd
+      systemd:
+        daemon_reload: yes
+
+    - name: Ensure OpenSearch is started and enabled
+      service:
+        name: opensearch
+        state: started
+        enabled: yes
+
+    - name: Wait for OpenSearch to be ready
+      uri:
+        url: "http://localhost:9200"
+        return_content: yes
+        status_code: 200
+        headers:
+          Authorization: "Basic YWRtaW46TXlTdHJvbmdQQHNzdzByZCE="
+      register: os_result
+      until: os_result.status == 200
+      retries: 30
+      delay: 10
+
+    - name: Display OpenSearch status
+      debug:
+        msg: "OpenSearch is running on port 9200"
+
+install_filebeat.yml 
+---
+- name: Install Filebeat on web servers
+  hosts: web_servers
+  become: yes
+  gather_facts: no
+
+  vars:
+    filebeat_version: "7.17.15"
+    opensearch_host: "10.99.2.34"
+
+  tasks:
+    - name: Install prerequisites
+      apt:
+        name:
+          - apt-transport-https
+          - ca-certificates
+          - curl
+          - gnupg
+          - wget
+        state: present
+
+    - name: Download Filebeat .deb package directly
+      get_url:
+        url: "https://artifacts.elastic.co/downloads/beats/filebeat/filebeat-{{ filebeat_version }}-amd64.deb"
+        dest: "/tmp/filebeat-{{ filebeat_version }}-amd64.deb"
+        mode: '0644'
+        timeout: 60
+      register: download_result
+      retries: 5
+      delay: 10
+      until: download_result is success
+
+    - name: Install Filebeat from .deb package
+      apt:
+        deb: "/tmp/filebeat-{{ filebeat_version }}-amd64.deb"
+        state: present
+
+    - name: Configure Filebeat to collect Nginx logs
+      copy:
+        dest: /etc/filebeat/filebeat.yml
+        content: |
+          filebeat.inputs:
+          - type: log
+            enabled: true
+            paths:
+              - /var/log/nginx/access.log
+              - /var/log/nginx/error.log
+            fields:
+              log_type: nginx
+              host: "{{ inventory_hostname }}"
+
+          output.elasticsearch:
+            hosts: ["{{ opensearch_host }}:9200"]
+            index: "nginx-logs-%{+yyyy.MM.dd}"
+
+          setup.template.name: "nginx"
+          setup.template.pattern: "nginx-logs-*"
+        mode: '0644'
+
+    - name: Ensure Filebeat is started and enabled
+      service:
+        name: filebeat
+        state: started
+        enabled: yes
+
+    - name: Wait for Filebeat to be ready
+      wait_for:
+        path: /var/lib/filebeat/registry
+        timeout: 30
+      ignore_errors: yes
+
+install_kibana.yml 
+---
+- name: Install OpenSearch Dashboards
+  hosts: kibana
+  become: yes
+  gather_facts: no
+
+  vars:
+    opensearch_host: "10.99.2.34"
+
+  tasks:
+    - name: Install prerequisites
+      apt:
+        name:
+          - apt-transport-https
+          - ca-certificates
+          - curl
+          - gnupg
+          - wget
+        state: present
+
+    - name: Import OpenSearch GPG key
+      apt_key:
+        url: https://artifacts.opensearch.org/publickeys/opensearch.pgp
+        state: present
+
+    - name: Add OpenSearch Dashboards repository
+      apt_repository:
+        repo: "deb https://artifacts.opensearch.org/releases/bundle/opensearch-dashboards/2.x/apt stable main"
+        state: present
+
+    - name: Update apt cache
+      apt:
+        update_cache: yes
+
+    - name: Install OpenSearch Dashboards
+      shell: |
+        OPENSEARCH_INITIAL_ADMIN_PASSWORD='MyStrongP@ssw0rd!' apt-get install -y opensearch-dashboards
+      environment:
+        OPENSEARCH_INITIAL_ADMIN_PASSWORD: 'MyStrongP@ssw0rd!'
+
+    - name: Configure OpenSearch Dashboards
+      lineinfile:
+        path: /etc/opensearch-dashboards/opensearch_dashboards.yml
+        regexp: "^#?{{ item.key }}:"
+        line: "{{ item.key }}: {{ item.value }}"
+      loop:
+        - { key: "server.host", value: '"0.0.0.0"' }
+        - { key: "server.port", value: "5601" }
+        - { key: "opensearch.hosts", value: '["http://{{ opensearch_host }}:9200"]' }
+        - { key: "opensearch.username", value: "admin" }
+        - { key: "opensearch.password", value: "MyStrongP@ssw0rd!" }
+        - { key: "opensearch.ssl.verificationMode", value: "none" }
+
+    - name: Ensure OpenSearch Dashboards is started and enabled
+      service:
+        name: opensearch-dashboards
+        state: started
+        enabled: yes
+
+    - name: Wait for OpenSearch Dashboards to be ready (with auth)
+      uri:
+        url: "http://localhost:5601/api/status"
+        return_content: yes
+        status_code: 200
+        user: "admin"
+        password: "MyStrongP@ssw0rd!"
+        force_basic_auth: yes
+      register: osd_result
+      until: osd_result.status == 200
+      retries: 30
+      delay: 10
+
+    - name: Display OpenSearch Dashboards status
+      debug:
+        msg: "OpenSearch Dashboards is running on port 5601"
+
+install_nginx.yml 
+---
+- name: Install and configure Nginx on web servers
+  hosts: web_servers
+  become: yes
+  gather_facts: yes
+
+  tasks:
+    - name: Install Nginx
+      apt:
+        name: nginx
+        state: present
+        update_cache: yes
+
+    - name: Create custom index.html with hostname
+      copy:
+        dest: /var/www/html/index.html
+        content: |
+          <!DOCTYPE html>
+          <html>
+          <head>
+              <title>Diplom Project</title>
+          </head>
+          <body>
+              <h1 style="color: green; text-align: center;">
+                  Hello from {{ ansible_hostname }}!
+              </h1>
+              <p style="text-align: center;">Internal IP: {{ ansible_default_ipv4.address }}</p>
+          </body>
+          </html>
+        mode: '0644'
+
+    - name: Ensure Nginx is started and enabled
+      service:
+        name: nginx
+        state: started
+        enabled: yes
+
+install_zabbix.yml 
+---
+- name: Install and configure Zabbix Server (Ubuntu Repo)
+  hosts: zabbix
+  become: yes
+  gather_facts: yes
+
+  vars:
+    db_name: "zabbix"
+    db_user: "zabbix"
+    db_password: "zabbix_password_diplom"
+
+  tasks:
+    - name: Enable universe repository
+      shell: add-apt-repository -y universe
+
+    - name: Update apt cache
+      apt:
+        update_cache: yes
+
+    - name: Install Zabbix, PostgreSQL, Nginx and required Python libraries
+      apt:
+        name:
+          - zabbix-server-pgsql
+          - zabbix-frontend-php
+          - php8.1-pgsql
+          - php8.1-fpm
+          - zabbix-agent
+          - postgresql
+          - postgresql-contrib
+          - python3-psycopg2
+          - nginx
+        state: present
+
+    - name: Stop and disable Apache2 if it exists (common port 80 conflict)
+      service:
+        name: apache2
+        state: stopped
+        enabled: no
+      ignore_errors: yes
+
+    - name: Force kill ANY process holding port 80
+      shell: fuser -k 80/tcp || true
+      ignore_errors: yes
+
+    - name: Ensure PostgreSQL is started and enabled
+      service:
+        name: postgresql
+        state: started
+        enabled: yes
+
+    - name: Create Zabbix PostgreSQL database
+      become_user: postgres
+      postgresql_db:
+        name: "{{ db_name }}"
+        state: present
+
+    - name: Create Zabbix PostgreSQL user
+      become_user: postgres
+      postgresql_user:
+        name: "{{ db_user }}"
+        password: "{{ db_password }}"
+        state: present
+
+    - name: Grant all privileges on database to Zabbix user
+      become_user: postgres
+      postgresql_privs:
+        db: "{{ db_name }}"
+        role: "{{ db_user }}"
+        privs: ALL
+        type: database
+
+    - name: Import initial Zabbix schema and data
+      become_user: postgres
+      shell: |
+        zcat /usr/share/zabbix-server-pgsql/schema.sql.gz | psql -d {{ db_name }}
+        zcat /usr/share/zabbix-server-pgsql/images.sql.gz | psql -d {{ db_name }}
+        zcat /usr/share/zabbix-server-pgsql/data.sql.gz | psql -d {{ db_name }}
+      args:
+        creates: /var/lib/postgresql/zabbix_schema_imported.flag
+
+    - name: Create flag file to prevent re-import
+      file:
+        path: /var/lib/postgresql/zabbix_schema_imported.flag
+        state: touch
+        owner: postgres
+        group: postgres
+
+    - name: Configure Zabbix server database connection
+      lineinfile:
+        path: /etc/zabbix/zabbix_server.conf
+        regexp: "^{{ item.key }}="
+        line: "{{ item.key }}={{ item.value }}"
+      loop:
+        - { key: "DBPassword", value: "{{ db_password }}" }
+        - { key: "DBUser", value: "{{ db_user }}" }
+
+    - name: Ensure /etc/nginx/conf.d directory exists
+      file:
+        path: /etc/nginx/conf.d
+        state: directory
+        mode: '0755'
+
+    - name: Create Nginx configuration for Zabbix frontend
+      copy:
+        dest: /etc/nginx/conf.d/zabbix.conf
+        content: |
+          server {
+              listen 80;
+              server_name _;
+              root /usr/share/zabbix;
+              
+              index index.php;
+
+              location = /favicon.ico {
+                  log_not_found off;
+              }
+
+              location / {
+                  try_files $uri $uri/ =404;
+              }
+
+              location ~ ^/(api|conf|include)/ {
+                  deny all;
+              }
+
+              location ~ \.php$ {
+                  include snippets/fastcgi-php.conf;
+                  fastcgi_pass unix:/run/php/php8.1-fpm.sock;
+              }
+          }
+
+    - name: Remove ALL default Nginx sites to guarantee no port 80 conflict
+      shell: rm -f /etc/nginx/sites-enabled/*
+
+    - name: Ensure PHP-FPM is started FIRST
+      service:
+        name: php8.1-fpm
+        state: started
+        enabled: yes
+
+    - name: Start Nginx
+      service:
+        name: nginx
+        state: started
+        enabled: yes
+
+    - name: Ensure Zabbix server and agent are started and enabled
+      service:
+        name: "{{ item }}"
+        state: started
+        enabled: yes
+      loop:
+        - zabbix-server
+        - zabbix-agent
+
+install_zabbix_agent.yml 
+---
+- name: Install Zabbix Agent on web servers
+  hosts: web_servers
+  become: yes
+  gather_facts: no
+
+  vars:
+    zabbix_server_ip: "153.51.177.249"
+
+  tasks:
+    - name: Enable universe repository
+      shell: add-apt-repository -y universe
+
+    - name: Update apt cache
+      apt:
+        update_cache: yes
+
+    - name: Install Zabbix Agent from Ubuntu repo
+      apt:
+        name:
+          - zabbix-agent
+        state: present
+
+    - name: Configure Zabbix Agent to send data to Zabbix Server
+      lineinfile:
+        path: /etc/zabbix/zabbix_agentd.conf
+        regexp: "^{{ item.key }}="
+        line: "{{ item.key }}={{ item.value }}"
+      loop:
+        - { key: "Server", value: "{{ zabbix_server_ip }}" }
+        - { key: "ServerActive", value: "{{ zabbix_server_ip }}" }
+        - { key: "Hostname", value: "{{ inventory_hostname }}" }
+
+    - name: Ensure Zabbix Agent is started and enabled
+      service:
+        name: zabbix-agent
+        state: restarted
+        enabled: yes
+ 
+      
+setup_all.yml 
+---
+- name: Basic server setup for all nodes
+  hosts: all
+  become: yes
+  gather_facts: yes
+  
+  tasks:
+    - name: Update apt cache
+      apt:
+        update_cache: yes
+        cache_valid_time: 3600
+
+    - name: Install basic packages
+      apt:
+        name:
+          - vim
+          - curl
+          - wget
+          - htop
+          - net-tools
+          - jq
+          - apt-transport-https
+          - ca-certificates
+        state: present
+
+    - name: Disable swap temporarily
+      command: swapoff -a
+      when: ansible_swaptotal_mb > 0
+      ignore_errors: yes
+
+    - name: Disable swap permanently
+      lineinfile:
+        path: /etc/fstab
+        regexp: '.*swap.*'
+        state: absent
+
+    - name: Set timezone to UTC
+      timezone:
+        name: UTC
+
+    - name: Ensure NTP is running
+      service:
+        name: systemd-timesyncd
+        state: started
+        enabled: yes
 
 
 ## 11. Заключение
