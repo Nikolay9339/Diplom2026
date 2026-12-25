@@ -294,7 +294,8 @@ Ansible установлен на compute-vm
 
 ## 10. Структура Terraform
 
-## balancer.tf 
+balancer.tf 
+
 '''bash
 resource "yandex_lb_target_group" "web" {
   name = "web-tg-v5"
@@ -337,8 +338,11 @@ resource "yandex_lb_network_load_balancer" "web" {
     }
   }
 }
+
 '''
-## compute.tf
+
+compute.tf
+
 '''bash
 data "yandex_compute_image" "ubuntu" {
   family    = "ubuntu-2204-lts"
@@ -545,8 +549,11 @@ resource "yandex_compute_instance" "kibana" {
   scheduling_policy { preemptible = var.preemptible }
   labels            = local.vm_labels
 }
+
 '''
-## network.tf
+
+network.tf
+
 '''bash
 data "yandex_vpc_network" "default" {
   name = "default"
@@ -616,7 +623,9 @@ output "nlb_public_ip" {
   value = yandex_lb_network_load_balancer.web.listener
 }
 '''
-## security_groups.tf
+
+security_groups.tf
+
 ''' bash
 resource "yandex_vpc_security_group" "sg_bastion" {
   name       = "sg-bastion-v5"
@@ -760,7 +769,8 @@ resource "yandex_vpc_security_group" "sg_kibana" {
   }
 }
 '''
-## variables.tf
+
+variables.tf
 '''bash
 variable "cloud_id" {
   description = "Yandex Cloud ID"
