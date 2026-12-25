@@ -16,7 +16,8 @@
 7. [Инструкция по развёртыванию](#7-инструкция-по-развёртыванию)
 8. [Скриншоты](#8-скриншоты)
 9. [Соответствие требованиям задачи](#9-соответствие-требованиям-задачи)
-10. [Заключение](#10-заключение)
+10. Вся структура terraform
+11. [Заключение](#10-заключение)
 
 ---
 
@@ -290,7 +291,580 @@ Ansible установлен на compute-vm
 
 <img width="739" height="425" alt="2026-12-23_16-50-54" src="https://github.com/user-attachments/assets/a7faef84-c932-4814-a9cc-8599f71116a6" />
 
-## 10. Заключение
+## 10. Структура Terraform
+
+## balancer.tf 
+'''bash
+resource "yandex_lb_target_group" "web" {
+  name = "web-tg-v5"
+
+  target {
+    subnet_id = yandex_vpc_subnet.private.id
+    address   = yandex_compute_instance.web["web1"].network_interface[0].ip_address
+  }
+
+  target {
+    subnet_id = yandex_vpc_subnet.private_e.id
+    address   = yandex_compute_instance.web["web2"].network_interface[0].ip_address
+  }
+}
+
+resource "yandex_lb_network_load_balancer" "web" {
+  name = "web-nlb-v5"
+  type = "external"
+
+  listener {
+    name        = "http-listener"
+    port        = 80
+    protocol    = "tcp"
+    target_port = 80
+  }
+
+  attached_target_group {
+    target_group_id = yandex_lb_target_group.web.id
+
+    healthcheck {
+      name                = "tcp-check"
+      interval            = 3
+      timeout             = 2
+      healthy_threshold   = 2
+      unhealthy_threshold = 3
+
+      tcp_options {
+        port = 80
+      }
+    }
+  }
+}
+'''
+## compute.tf
+'''bash
+data "yandex_compute_image" "ubuntu" {
+  family    = "ubuntu-2204-lts"
+  folder_id = "standard-images"
+}
+
+locals {
+  zone = "ru-central1-d"
+  vm_labels = {
+    project = "diplom"
+    owner   = "student"
+  }
+  # Формат метаданных ssh-keys для Yandex Cloud: "username:ssh-key"
+  ssh_keys = "admin:${var.ssh_public_key}"
+}
+
+resource "yandex_compute_instance" "bastion" {
+  name                      = "bastion"
+  hostname                  = "bastion"
+  zone                      = local.zone
+  platform_id               = "standard-v3"
+  allow_stopping_for_update = true
+
+  resources {
+    cores         = 2
+    memory        = 2
+    core_fraction = 20
+  }
+
+  boot_disk {
+    initialize_params {
+      image_id = data.yandex_compute_image.ubuntu.id
+      size     = 10
+      type     = "network-hdd"
+    }
+  }
+
+  network_interface {
+    subnet_id          = yandex_vpc_subnet.public.id
+    nat                = true
+    security_group_ids = [yandex_vpc_security_group.sg_bastion.id]
+  }
+
+  metadata = {
+    ssh-keys           = local.ssh_keys
+    serial-port-enable = "1"
+  }
+
+  scheduling_policy { preemptible = var.preemptible }
+  labels            = local.vm_labels
+}
+
+resource "yandex_compute_instance" "web" {
+  for_each = {
+    web1 = {
+      zone   = "ru-central1-d"
+      subnet = yandex_vpc_subnet.private.id
+    }
+    web2 = {
+      zone   = "ru-central1-e"
+      subnet = yandex_vpc_subnet.private_e.id
+    }
+  }
+
+  name                      = each.key
+  hostname                  = each.key
+  zone                      = each.value.zone
+  platform_id               = "standard-v3"
+  allow_stopping_for_update = true
+
+  resources {
+    cores         = 2
+    memory        = 2
+    core_fraction = 20
+  }
+
+  boot_disk {
+    initialize_params {
+      image_id = data.yandex_compute_image.ubuntu.id
+      size     = 10
+      type     = "network-hdd"
+    }
+  }
+
+  network_interface {
+    subnet_id          = each.value.subnet
+    nat                = false
+    security_group_ids = [yandex_vpc_security_group.sg_web.id]
+  }
+
+  metadata = {
+    ssh-keys           = local.ssh_keys
+    serial-port-enable = "1"
+  }
+
+  scheduling_policy { preemptible = var.preemptible }
+  labels            = local.vm_labels
+}
+
+resource "yandex_compute_instance" "zabbix" {
+  name                      = "zabbix"
+  hostname                  = "zabbix"
+  zone                      = local.zone
+  platform_id               = "standard-v3"
+  allow_stopping_for_update = true
+
+  resources {
+    cores         = 2
+    memory        = 4
+    core_fraction = 20
+  }
+
+  boot_disk {
+    initialize_params {
+      image_id = data.yandex_compute_image.ubuntu.id
+      size     = 15
+      type     = "network-hdd"
+    }
+  }
+
+  network_interface {
+    subnet_id          = yandex_vpc_subnet.public.id
+    nat                = true
+    security_group_ids = [yandex_vpc_security_group.sg_zabbix.id]
+  }
+
+  metadata = {
+    ssh-keys           = local.ssh_keys
+    serial-port-enable = "1"
+  }
+
+  scheduling_policy { preemptible = var.preemptible }
+  labels            = local.vm_labels
+}
+
+resource "yandex_compute_instance" "elasticsearch" {
+  name                      = "elasticsearch"
+  hostname                  = "elasticsearch"
+  zone                      = local.zone
+  platform_id               = "standard-v3"
+  allow_stopping_for_update = true
+
+  resources {
+    cores         = 2
+    memory        = 4
+    core_fraction = 20
+  }
+
+  boot_disk {
+    initialize_params {
+      image_id = data.yandex_compute_image.ubuntu.id
+      size     = 20
+      type     = "network-hdd"
+    }
+  }
+
+  network_interface {
+    subnet_id          = yandex_vpc_subnet.private.id
+    nat                = false
+    security_group_ids = [yandex_vpc_security_group.sg_elasticsearch.id]
+  }
+
+  metadata = {
+    ssh-keys           = local.ssh_keys
+    serial-port-enable = "1"
+  }
+
+  scheduling_policy { preemptible = var.preemptible }
+  labels            = local.vm_labels
+}
+
+resource "yandex_compute_instance" "kibana" {
+  name                      = "kibana"
+  hostname                  = "kibana"
+  zone                      = local.zone
+  platform_id               = "standard-v3"
+  allow_stopping_for_update = true
+
+  resources {
+    cores         = 2
+    memory        = 4
+    core_fraction = 20
+  }
+
+  boot_disk {
+    initialize_params {
+      image_id = data.yandex_compute_image.ubuntu.id
+      size     = 15
+      type     = "network-hdd"
+    }
+  }
+
+  network_interface {
+    subnet_id          = yandex_vpc_subnet.public.id
+    nat                = true
+    security_group_ids = [yandex_vpc_security_group.sg_kibana.id]
+  }
+
+  metadata = {
+    ssh-keys           = local.ssh_keys
+    serial-port-enable = "1"
+  }
+
+  scheduling_policy { preemptible = var.preemptible }
+  labels            = local.vm_labels
+}
+'''
+## network.tf
+'''bash
+data "yandex_vpc_network" "default" {
+  name = "default"
+}
+
+locals {
+  vpc_id = data.yandex_vpc_network.default.id
+}
+
+resource "yandex_vpc_subnet" "public" {
+  name           = "public-d-v5"
+  zone           = "ru-central1-d"
+  network_id     = local.vpc_id
+  v4_cidr_blocks = ["10.99.1.0/24"]
+}
+
+resource "yandex_vpc_subnet" "private" {
+  name           = "private-d-v5"
+  zone           = "ru-central1-d"
+  network_id     = local.vpc_id
+  v4_cidr_blocks = ["10.99.2.0/24"]
+  route_table_id = yandex_vpc_route_table.private_rt.id
+}
+
+resource "yandex_vpc_subnet" "private_e" {
+  name           = "private-e-v5"
+  zone           = "ru-central1-e"
+  network_id     = local.vpc_id
+  v4_cidr_blocks = ["10.99.3.0/24"]
+  route_table_id = yandex_vpc_route_table.private_rt.id
+}
+
+resource "yandex_vpc_gateway" "nat" {
+  name = "nat-gateway-v5"
+}
+
+resource "yandex_vpc_route_table" "private_rt" {
+  name       = "private-rt-d-v5"
+  network_id = local.vpc_id
+
+  static_route {
+    destination_prefix = "0.0.0.0/0"
+    gateway_id         = yandex_vpc_gateway.nat.id
+  }
+}
+user@compute-vm-2-2-20-hdd-1797412017420:~/diplom/terraform$ cat outputs.tf 
+output "bastion_public_ip" {
+  value = yandex_compute_instance.bastion.network_interface[0].nat_ip_address
+}
+
+output "zabbix_public_ip" {
+  value = yandex_compute_instance.zabbix.network_interface[0].nat_ip_address
+}
+
+output "kibana_public_ip" {
+  value = yandex_compute_instance.kibana.network_interface[0].nat_ip_address
+}
+
+output "web_internal_ips" {
+  value = {
+    web1 = yandex_compute_instance.web["web1"].network_interface[0].ip_address
+    web2 = yandex_compute_instance.web["web2"].network_interface[0].ip_address
+  }
+}
+
+output "nlb_public_ip" {
+  value = yandex_lb_network_load_balancer.web.listener
+}
+'''
+## security_groups.tf
+''' bash
+resource "yandex_vpc_security_group" "sg_bastion" {
+  name       = "sg-bastion-v5"
+  network_id = local.vpc_id
+
+  ingress {
+    description    = "SSH from internet"
+    port           = 22
+    protocol       = "TCP"
+    v4_cidr_blocks = ["0.0.0.0/0"]
+  }
+
+  egress {
+    description    = "Allow all outbound"
+    from_port      = 0
+    to_port        = 65535
+    protocol       = "ANY"
+    v4_cidr_blocks = ["0.0.0.0/0"]
+  }
+}
+
+resource "yandex_vpc_security_group" "sg_web" {
+  name       = "sg-web-v5"
+  network_id = local.vpc_id
+
+  ingress {
+    description    = "HTTP from NLB"
+    port           = 80
+    protocol       = "TCP"
+    v4_cidr_blocks = ["0.0.0.0/0"]
+  }
+
+  ingress {
+    description       = "SSH from bastion"
+    port              = 22
+    protocol          = "TCP"
+    security_group_id = yandex_vpc_security_group.sg_bastion.id
+  }
+
+  egress {
+    description    = "Allow all outbound"
+    from_port      = 0
+    to_port        = 65535
+    protocol       = "ANY"
+    v4_cidr_blocks = ["0.0.0.0/0"]
+  }
+}
+
+resource "yandex_vpc_security_group" "sg_zabbix" {
+  name       = "sg-zabbix-v5"
+  network_id = local.vpc_id
+
+  ingress {
+    description    = "SSH from internet"
+    port           = 22
+    protocol       = "TCP"
+    v4_cidr_blocks = ["0.0.0.0/0"]
+  }
+
+  ingress {
+    description    = "Zabbix frontend"
+    port           = 80
+    protocol       = "TCP"
+    v4_cidr_blocks = ["0.0.0.0/0"]
+  }
+
+  ingress {
+    description    = "Zabbix agent trapper"
+    port           = 10051
+    protocol       = "TCP"
+    v4_cidr_blocks = ["10.99.0.0/16"]
+  }
+
+  egress {
+    description    = "Allow all outbound"
+    from_port      = 0
+    to_port        = 65535
+    protocol       = "ANY"
+    v4_cidr_blocks = ["0.0.0.0/0"]
+  }
+}
+
+resource "yandex_vpc_security_group" "sg_elasticsearch" {
+  name       = "sg-elasticsearch-v5"
+  network_id = local.vpc_id
+
+  ingress {
+    description       = "SSH from bastion"
+    port              = 22
+    protocol          = "TCP"
+    security_group_id = yandex_vpc_security_group.sg_bastion.id
+  }
+
+  ingress {
+    description       = "ES from web"
+    port              = 9200
+    protocol          = "TCP"
+    security_group_id = yandex_vpc_security_group.sg_web.id
+  }
+
+  ingress {
+    description       = "ES from kibana"
+    port              = 9200
+    protocol          = "TCP"
+    security_group_id = yandex_vpc_security_group.sg_kibana.id
+  }
+
+  egress {
+    description    = "Allow all outbound"
+    from_port      = 0
+    to_port        = 65535
+    protocol       = "ANY"
+    v4_cidr_blocks = ["0.0.0.0/0"]
+  }
+}
+
+resource "yandex_vpc_security_group" "sg_kibana" {
+  name       = "sg-kibana-v5"
+  network_id = local.vpc_id
+
+  ingress {
+    description    = "Kibana UI"
+    port           = 5601
+    protocol       = "TCP"
+    v4_cidr_blocks = ["0.0.0.0/0"]
+  }
+
+  ingress {
+    description       = "SSH from bastion"
+    port              = 22
+    protocol          = "TCP"
+    security_group_id = yandex_vpc_security_group.sg_bastion.id
+  }
+
+  egress {
+    description    = "Allow all outbound"
+    from_port      = 0
+    to_port        = 65535
+    protocol       = "ANY"
+    v4_cidr_blocks = ["0.0.0.0/0"]
+  }
+}
+'''
+## variables.tf
+'''bash
+variable "cloud_id" {
+  description = "Yandex Cloud ID"
+  type        = string
+}
+
+variable "folder_id" {
+  description = "Yandex Cloud Folder ID"
+  type        = string
+}
+
+variable "ssh_public_key" {
+  description = "SSH public key for admin user"
+  type        = string
+}
+
+variable "preemptible" {
+  description = "Use preemptible instances"
+  type        = bool
+  default     = true
+}
+
+variable "default_zone" {
+  description = "Default availability zone"
+  type        = string
+  default     = "ru-central1-d"
+}
+'''
+zabbix_agent_sg.tf
+'''bash
+resource "yandex_vpc_security_group_rule" "zabbix_agent_web" {
+  security_group_binding = "enp0tavvs9dvct8c8mia"
+  description            = "Zabbix Agent from Zabbix Server"
+  direction              = "INGRESS"
+  ports                  = ["10050"]
+  protocol               = "TCP"
+  v4_cidr_blocks         = ["10.99.1.22/32"]
+}
+user@compute-vm-2-2-20-hdd-1797412017420:~/diplom/terraform$ cat versions.tf 
+terraform {
+  required_providers {
+    yandex = {
+      source  = "yandex-cloud/yandex"
+      version = "~> 0.130"
+    }
+  }
+  required_version = ">= 1.17.3"
+}
+
+provider "yandex" {
+  service_account_key_file = file("./sa-key.json")
+  cloud_id                 = var.cloud_id
+  folder_id                = var.folder_id
+  zone                     = var.default_zone
+}
+'''
+
+## 11. Решение ansible
+
+hosts.yml
+'''bash
+all:
+  children:
+    jump_hosts:
+      hosts:
+        bastion:
+          ansible_host: 81.26.189.67
+          ansible_user: ubuntu
+          ansible_ssh_private_key_file: /home/user/.ssh/diploma
+
+    web_servers:
+      hosts:
+        web1:
+          ansible_host: 10.99.2.22
+          ansible_user: ubuntu
+          ansible_ssh_private_key_file: /home/user/.ssh/diploma
+          ansible_ssh_common_args: '-o ProxyCommand="ssh -W %h:%p -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o IdentityFile=/home/user/.ssh/diploma ubuntu@81.26.189.67"'
+        web2:
+          ansible_host: 10.99.3.16
+          ansible_user: ubuntu
+          ansible_ssh_private_key_file: /home/user/.ssh/diploma
+          ansible_ssh_common_args: '-o ProxyCommand="ssh -W %h:%p -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o IdentityFile=/home/user/.ssh/diploma ubuntu@81.26.189.67"'
+
+    monitoring:
+      hosts:
+        zabbix:
+          ansible_host: 84.201.149.168
+          ansible_user: ubuntu
+          ansible_ssh_private_key_file: /home/user/.ssh/diploma
+
+    elk_stack:
+      hosts:
+        elasticsearch:
+          ansible_host: 10.99.2.34
+          ansible_user: ubuntu
+          ansible_ssh_private_key_file: /home/user/.ssh/diploma
+          ansible_ssh_common_args: '-o ProxyCommand="ssh -W %h:%p -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o IdentityFile=/home/user/.ssh/diploma ubuntu@81.26.189.67"'
+        kibana:
+          ansible_host: 153.51.189.20
+          ansible_user: ubuntu
+          ansible_ssh_private_key_file: /home/user/.ssh/diploma
+'''
+
+
+## 11. Заключение
 
 В ходе дипломного проекта была успешно развёрнута полноценная инфраструктура мониторинга и сбора логов в Yandex Cloud. Все компоненты работают стабильно:
 ✅ Zabbix собирает метрики с 3 хостов (web1, web2, bastion)
