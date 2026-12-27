@@ -1,0 +1,70 @@
+---
+- name: Install Filebeat on web servers
+  hosts: web_servers
+  become: yes
+  gather_facts: no
+
+  vars:
+    filebeat_version: "7.17.15"
+    opensearch_host: "10.99.2.34"
+
+  tasks:
+    - name: Install prerequisites
+      apt:
+        name:
+          - apt-transport-https
+          - ca-certificates
+          - curl
+          - gnupg
+          - wget
+        state: present
+
+    - name: Download Filebeat .deb package directly
+      get_url:
+        url: "https://artifacts.elastic.co/downloads/beats/filebeat/filebeat-{{ filebeat_version }}-amd64.deb"
+        dest: "/tmp/filebeat-{{ filebeat_version }}-amd64.deb"
+        mode: '0644'
+        timeout: 60
+      register: download_result
+      retries: 5
+      delay: 10
+      until: download_result is success
+
+    - name: Install Filebeat from .deb package
+      apt:
+        deb: "/tmp/filebeat-{{ filebeat_version }}-amd64.deb"
+        state: present
+
+    - name: Configure Filebeat to collect Nginx logs
+      copy:
+        dest: /etc/filebeat/filebeat.yml
+        content: |
+          filebeat.inputs:
+          - type: log
+            enabled: true
+            paths:
+              - /var/log/nginx/access.log
+              - /var/log/nginx/error.log
+            fields:
+              log_type: nginx
+              host: "{{ inventory_hostname }}"
+
+          output.elasticsearch:
+            hosts: ["{{ opensearch_host }}:9200"]
+            index: "nginx-logs-%{+yyyy.MM.dd}"
+
+          setup.template.name: "nginx"
+          setup.template.pattern: "nginx-logs-*"
+        mode: '0644'
+
+    - name: Ensure Filebeat is started and enabled
+      service:
+        name: filebeat
+        state: started
+        enabled: yes
+
+    - name: Wait for Filebeat to be ready
+      wait_for:
+        path: /var/lib/filebeat/registry
+        timeout: 30
+      ignore_errors: yes

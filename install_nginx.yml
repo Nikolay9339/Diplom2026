@@ -1,0 +1,36 @@
+---
+- name: Install and configure Nginx on web servers
+  hosts: web_servers
+  become: yes
+  gather_facts: yes
+
+  tasks:
+    - name: Install Nginx
+      apt:
+        name: nginx
+        state: present
+        update_cache: yes
+
+    - name: Create custom index.html with hostname
+      copy:
+        dest: /var/www/html/index.html
+        content: |
+          <!DOCTYPE html>
+          <html>
+          <head>
+              <title>Diplom Project</title>
+          </head>
+          <body>
+              <h1 style="color: green; text-align: center;">
+                  Hello from {{ ansible_hostname }}!
+              </h1>
+              <p style="text-align: center;">Internal IP: {{ ansible_default_ipv4.address }}</p>
+          </body>
+          </html>
+        mode: '0644'
+
+    - name: Ensure Nginx is started and enabled
+      service:
+        name: nginx
+        state: started
+        enabled: yes

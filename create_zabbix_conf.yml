@@ -1,0 +1,52 @@
+---
+- name: Create Zabbix frontend configuration file
+  hosts: zabbix
+  become: yes
+  gather_facts: no
+
+  tasks:
+    - name: Create /etc/zabbix directory
+      file:
+        path: /etc/zabbix
+        state: directory
+        mode: '0755'
+
+    - name: Create zabbix.conf.php with correct DB credentials
+      copy:
+        dest: /etc/zabbix/zabbix.conf.php
+        content: |
+          <?php
+          // Zabbix GUI configuration file.
+          global $DB;
+
+          $DB['TYPE']     = 'POSTGRESQL';
+          $DB['SERVER']   = '127.0.0.1';
+          $DB['PORT']     = '5432';
+          $DB['DATABASE'] = 'zabbix';
+          $DB['USER']     = 'zabbix';
+          $DB['PASSWORD'] = 'zabbix_password_diplom';
+
+          $DB['SCHEMA'] = '';
+          $DB['ENCRYPTION'] = false;
+          $DB['KEY_FILE'] = '';
+          $DB['CERT_FILE'] = '';
+          $DB['CA_FILE'] = '';
+          $DB['VERIFY_HOST'] = false;
+          $DB['CIPHER_LIST'] = '';
+
+          $ZBX_SERVER      = '127.0.0.1';
+          $ZBX_SERVER_PORT  = '10051';
+          $ZBX_SERVER_NAME  = 'zabbix';
+
+          $IMAGE_FORMAT_DEFAULT = IMAGE_FORMAT_PNG;
+        mode: '0640'
+        owner: root
+        group: www-data
+
+    - name: Restart PHP-FPM and Nginx
+      service:
+        name: "{{ item }}"
+        state: restarted
+      loop:
+        - php8.1-fpm
+        - nginx

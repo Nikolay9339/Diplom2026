@@ -1,0 +1,45 @@
+---
+- name: Basic server setup for all nodes
+  hosts: all
+  become: yes
+  gather_facts: yes
+  
+  tasks:
+    - name: Update apt cache
+      apt:
+        update_cache: yes
+        cache_valid_time: 3600
+
+    - name: Install basic packages
+      apt:
+        name:
+          - vim
+          - curl
+          - wget
+          - htop
+          - net-tools
+          - jq
+          - apt-transport-https
+          - ca-certificates
+        state: present
+
+    - name: Disable swap temporarily
+      command: swapoff -a
+      when: ansible_swaptotal_mb > 0
+      ignore_errors: yes
+
+    - name: Disable swap permanently
+      lineinfile:
+        path: /etc/fstab
+        regexp: '.*swap.*'
+        state: absent
+
+    - name: Set timezone to UTC
+      timezone:
+        name: UTC
+
+    - name: Ensure NTP is running
+      service:
+        name: systemd-timesyncd
+        state: started
+        enabled: yes

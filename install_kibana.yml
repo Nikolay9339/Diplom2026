@@ -1,0 +1,75 @@
+---
+- name: Install OpenSearch Dashboards
+  hosts: kibana
+  become: yes
+  gather_facts: no
+
+  vars:
+    opensearch_host: "10.99.2.34"
+
+  tasks:
+    - name: Install prerequisites
+      apt:
+        name:
+          - apt-transport-https
+          - ca-certificates
+          - curl
+          - gnupg
+          - wget
+        state: present
+
+    - name: Import OpenSearch GPG key
+      apt_key:
+        url: https://artifacts.opensearch.org/publickeys/opensearch.pgp
+        state: present
+
+    - name: Add OpenSearch Dashboards repository
+      apt_repository:
+        repo: "deb https://artifacts.opensearch.org/releases/bundle/opensearch-dashboards/2.x/apt stable main"
+        state: present
+
+    - name: Update apt cache
+      apt:
+        update_cache: yes
+
+    - name: Install OpenSearch Dashboards
+      shell: |
+        OPENSEARCH_INITIAL_ADMIN_PASSWORD='MyStrongP@ssw0rd!' apt-get install -y opensearch-dashboards
+      environment:
+        OPENSEARCH_INITIAL_ADMIN_PASSWORD: 'MyStrongP@ssw0rd!'
+
+    - name: Configure OpenSearch Dashboards
+      lineinfile:
+        path: /etc/opensearch-dashboards/opensearch_dashboards.yml
+        regexp: "^#?{{ item.key }}:"
+        line: "{{ item.key }}: {{ item.value }}"
+      loop:
+        - { key: "server.host", value: '"0.0.0.0"' }
+        - { key: "server.port", value: "5601" }
+        - { key: "opensearch.hosts", value: '["http://{{ opensearch_host }}:9200"]' }
+        - { key: "opensearch.username", value: "admin" }
+        - { key: "opensearch.password", value: "MyStrongP@ssw0rd!" }
+        - { key: "opensearch.ssl.verificationMode", value: "none" }
+
+    - name: Ensure OpenSearch Dashboards is started and enabled
+      service:
+        name: opensearch-dashboards
+        state: started
+        enabled: yes
+
+    - name: Wait for OpenSearch Dashboards to be ready (with auth)
+      uri:
+        url: "http://localhost:5601/api/status"
+        return_content: yes
+        status_code: 200
+        user: "admin"
+        password: "MyStrongP@ssw0rd!"
+        force_basic_auth: yes
+      register: osd_result
+      until: osd_result.status == 200
+      retries: 30
+      delay: 10
+
+    - name: Display OpenSearch Dashboards status
+      debug:
+        msg: "OpenSearch Dashboards is running on port 5601"

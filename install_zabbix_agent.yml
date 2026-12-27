@@ -1,0 +1,38 @@
+---
+- name: Install Zabbix Agent on web servers
+  hosts: web_servers
+  become: yes
+  gather_facts: no
+
+  vars:
+    zabbix_server_ip: "153.51.177.249"
+
+  tasks:
+    - name: Enable universe repository
+      shell: add-apt-repository -y universe
+
+    - name: Update apt cache
+      apt:
+        update_cache: yes
+
+    - name: Install Zabbix Agent from Ubuntu repo
+      apt:
+        name:
+          - zabbix-agent
+        state: present
+
+    - name: Configure Zabbix Agent to send data to Zabbix Server
+      lineinfile:
+        path: /etc/zabbix/zabbix_agentd.conf
+        regexp: "^{{ item.key }}="
+        line: "{{ item.key }}={{ item.value }}"
+      loop:
+        - { key: "Server", value: "{{ zabbix_server_ip }}" }
+        - { key: "ServerActive", value: "{{ zabbix_server_ip }}" }
+        - { key: "Hostname", value: "{{ inventory_hostname }}" }
+
+    - name: Ensure Zabbix Agent is started and enabled
+      service:
+        name: zabbix-agent
+        state: restarted
+        enabled: yes

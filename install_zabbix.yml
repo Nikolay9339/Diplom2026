@@ -1,0 +1,154 @@
+---
+- name: Install and configure Zabbix Server (Ubuntu Repo)
+  hosts: zabbix
+  become: yes
+  gather_facts: yes
+
+  vars:
+    db_name: "zabbix"
+    db_user: "zabbix"
+    db_password: "zabbix_password_diplom"
+
+  tasks:
+    - name: Enable universe repository
+      shell: add-apt-repository -y universe
+
+    - name: Update apt cache
+      apt:
+        update_cache: yes
+
+    - name: Install Zabbix, PostgreSQL, Nginx and required Python libraries
+      apt:
+        name:
+          - zabbix-server-pgsql
+          - zabbix-frontend-php
+          - php8.1-pgsql
+          - php8.1-fpm
+          - zabbix-agent
+          - postgresql
+          - postgresql-contrib
+          - python3-psycopg2
+          - nginx
+        state: present
+
+    - name: Stop and disable Apache2 if it exists (common port 80 conflict)
+      service:
+        name: apache2
+        state: stopped
+        enabled: no
+      ignore_errors: yes
+
+    - name: Force kill ANY process holding port 80
+      shell: fuser -k 80/tcp || true
+      ignore_errors: yes
+
+    - name: Ensure PostgreSQL is started and enabled
+      service:
+        name: postgresql
+        state: started
+        enabled: yes
+
+    - name: Create Zabbix PostgreSQL database
+      become_user: postgres
+      postgresql_db:
+        name: "{{ db_name }}"
+        state: present
+
+    - name: Create Zabbix PostgreSQL user
+      become_user: postgres
+      postgresql_user:
+        name: "{{ db_user }}"
+        password: "{{ db_password }}"
+        state: present
+
+    - name: Grant all privileges on database to Zabbix user
+      become_user: postgres
+      postgresql_privs:
+        db: "{{ db_name }}"
+        role: "{{ db_user }}"
+        privs: ALL
+        type: database
+
+    - name: Import initial Zabbix schema and data
+      become_user: postgres
+      shell: |
+        zcat /usr/share/zabbix-server-pgsql/schema.sql.gz | psql -d {{ db_name }}
+        zcat /usr/share/zabbix-server-pgsql/images.sql.gz | psql -d {{ db_name }}
+        zcat /usr/share/zabbix-server-pgsql/data.sql.gz | psql -d {{ db_name }}
+      args:
+        creates: /var/lib/postgresql/zabbix_schema_imported.flag
+
+    - name: Create flag file to prevent re-import
+      file:
+        path: /var/lib/postgresql/zabbix_schema_imported.flag
+        state: touch
+        owner: postgres
+        group: postgres
+
+    - name: Configure Zabbix server database connection
+      lineinfile:
+        path: /etc/zabbix/zabbix_server.conf
+        regexp: "^{{ item.key }}="
+        line: "{{ item.key }}={{ item.value }}"
+      loop:
+        - { key: "DBPassword", value: "{{ db_password }}" }
+        - { key: "DBUser", value: "{{ db_user }}" }
+
+    - name: Ensure /etc/nginx/conf.d directory exists
+      file:
+        path: /etc/nginx/conf.d
+        state: directory
+        mode: '0755'
+
+    - name: Create Nginx configuration for Zabbix frontend
+      copy:
+        dest: /etc/nginx/conf.d/zabbix.conf
+        content: |
+          server {
+              listen 80;
+              server_name _;
+              root /usr/share/zabbix;
+              
+              index index.php;
+
+              location = /favicon.ico {
+                  log_not_found off;
+              }
+
+              location / {
+                  try_files $uri $uri/ =404;
+              }
+
+              location ~ ^/(api|conf|include)/ {
+                  deny all;
+              }
+
+              location ~ \.php$ {
+                  include snippets/fastcgi-php.conf;
+                  fastcgi_pass unix:/run/php/php8.1-fpm.sock;
+              }
+          }
+
+    - name: Remove ALL default Nginx sites to guarantee no port 80 conflict
+      shell: rm -f /etc/nginx/sites-enabled/*
+
+    - name: Ensure PHP-FPM is started FIRST
+      service:
+        name: php8.1-fpm
+        state: started
+        enabled: yes
+
+    - name: Start Nginx
+      service:
+        name: nginx
+        state: started
+        enabled: yes
+
+    - name: Ensure Zabbix server and agent are started and enabled
+      service:
+        name: "{{ item }}"
+        state: started
+        enabled: yes
+      loop:
+        - zabbix-server
+        - zabbix-agent

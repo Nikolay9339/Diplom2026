@@ -1,0 +1,103 @@
+---
+- name: Install OpenSearch (Elasticsearch alternative)
+  hosts: elasticsearch
+  become: yes
+  gather_facts: yes
+
+  vars:
+    opensearch_version: "2.19.9"
+
+  tasks:
+    - name: Install prerequisites
+      apt:
+        name:
+          - apt-transport-https
+          - ca-certificates
+          - curl
+          - gnupg
+          - wget
+          - openjdk-11-jdk-headless
+        state: present
+
+    - name: Set vm.max_map_count for OpenSearch
+      sysctl:
+        name: vm.max_map_count
+        value: '262144'
+        state: present
+        reload: yes
+
+    - name: Import OpenSearch GPG key
+      apt_key:
+        url: https://artifacts.opensearch.org/publickeys/opensearch.pgp
+        state: present
+
+    - name: Add OpenSearch repository
+      apt_repository:
+        repo: "deb https://artifacts.opensearch.org/releases/bundle/opensearch/2.x/apt stable main"
+        state: present
+
+    - name: Update apt cache
+      apt:
+        update_cache: yes
+
+    - name: Install OpenSearch with admin password
+      shell: |
+        OPENSEARCH_INITIAL_ADMIN_PASSWORD='MyStrongP@ssw0rd!' apt-get install -y opensearch
+      environment:
+        OPENSEARCH_INITIAL_ADMIN_PASSWORD: 'MyStrongP@ssw0rd!'
+      register: install_result
+      failed_when: install_result.rc != 0
+
+    - name: Configure OpenSearch heap size
+      copy:
+        dest: /etc/opensearch/jvm.options.d/heap.options
+        content: |
+          -Xms1g
+          -Xmx1g
+        mode: '0644'
+
+    - name: Configure OpenSearch network settings
+      lineinfile:
+        path: /etc/opensearch/opensearch.yml
+        regexp: "^#?{{ item.key }}:"
+        line: "{{ item.key }}: {{ item.value }}"
+      loop:
+        - { key: "network.host", value: "0.0.0.0" }
+        - { key: "http.port", value: "9200" }
+        - { key: "cluster.name", value: "diplom-cluster" }
+        - { key: "node.name", value: "opensearch-node" }
+        - { key: "discovery.type", value: "single-node" }
+
+    - name: Disable OpenSearch security plugin
+      shell: |
+        if [ -f /usr/share/opensearch/plugins/opensearch-security/tools/install_demo_configuration.sh ]; then
+          echo "Security plugin exists"
+        fi
+        echo "plugins.security.disabled: true" >> /etc/opensearch/opensearch.yml
+      ignore_errors: yes
+
+    - name: Reload systemd
+      systemd:
+        daemon_reload: yes
+
+    - name: Ensure OpenSearch is started and enabled
+      service:
+        name: opensearch
+        state: started
+        enabled: yes
+
+    - name: Wait for OpenSearch to be ready
+      uri:
+        url: "http://localhost:9200"
+        return_content: yes
+        status_code: 200
+        headers:
+          Authorization: "Basic YWRtaW46TXlTdHJvbmdQQHNzdzByZCE="
+      register: os_result
+      until: os_result.status == 200
+      retries: 30
+      delay: 10
+
+    - name: Display OpenSearch status
+      debug:
+        msg: "OpenSearch is running on port 9200"
