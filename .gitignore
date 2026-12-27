@@ -22,6 +22,7 @@ __pycache__/
 *.pyc
 EOF
 
+# Коммитим
 git add .gitignore
-git commit -m "Fix .gitignore: remove shell commands, keep only rules"
+git commit -m "Fix .gitignore: correct typos and remove shell commands"
 git push origin main
