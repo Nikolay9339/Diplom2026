@@ -1,4 +1,3 @@
-cat > .gitignore << 'EOF'
 # Terraform
 terraform/sa-key.json
 terraform/*.tfstate
@@ -23,7 +22,6 @@ __pycache__/
 *.pyc
 EOF
 
-git rm --cached .gitignore
 git add .gitignore
-git commit -m "Fix .gitignore: replace venv default with project-specific rules"
+git commit -m "Fix .gitignore: remove shell commands, keep only rules"
 git push origin main
