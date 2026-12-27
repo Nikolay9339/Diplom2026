@@ -269,41 +269,36 @@ server {
 Причина: В конфиге Fluent Bit не был указан Parsers_File, а встроенного парсера nginx в Fluent Bit 5.x нет.
 Решение: Создан файл /etc/fluent-bit/parsers.conf с regex-парсером для формата логов Nginx и подключён через Parsers_File /etc/fluent-bit/parsers.conf в секции [SERVICE].
 ## 8. Структура репозитория
-
-diplom/
-├── README.md                          # Этот отчёт
+'''
+Diplom2026/
 ├── .gitignore
-├── terraform/
-│   ├── versions.tf                    # Версии провайдеров
-│   ├── variables.tf                   # Входные переменные
-│   ├── network.tf                     # VPC, подсети, NAT Gateway, route table
-│   ├── security_groups.tf             # Security Groups
-│   ├── compute.tf                     # Виртуальные машины
-│   ├── balancer.tf                    # Network Load Balancer
-│   ├── outputs.tf                     # Выходные значения
-│   ├── zabbix_agent_sg.tf             # Доп. правило SG для Zabbix Agent
-│   └── sa-key.json                    # Service Account key (в .gitignore)
+├── README.md
 ├── ansible/
-│   ├── inventory.ini                  # Инвентарь Ansible
-│   ├── ansible.cfg                    # Конфиг Ansible
+│   ├── ansible.cfg
+│   ├── inventory/
+│   │   ├── hosts.ini
+│   │   └── hosts.yml
 │   └── playbooks/
-│       ├── 01_install_nginx.yml
-│       ├── 02_install_zabbix_agent.yml
-│       ├── 03_install_zabbix_server.yml
-│       ├── 04_install_opensearch.yml
-│       ├── 05_install_opensearch_dashboards.yml
-│       ├── 06_install_fluent_bit.yml
-│       ├── 07_configure_fluent_bit.yml
-│       └── 08_install_zabbix_proxy.yml
-└── docs/
-    ├── architecture.png               # Схема архитектуры
-    ├── zabbix_dashboard.png           # Скриншот Zabbix
-    ├── zabbix_hosts.png               # Скриншот Zabbix Hosts
-    ├── opensearch_dashboard.png       # Скриншот OpenSearch Dashboards
-    ├── opensearch_discover.png        # Скриншот Discover
-    ├── indices.png                    # Скриншот _cat/indices
-    └── yc_console.png                 # Скриншот Yandex Cloud Console
-
+│       ├── configure_zabbix_frontend.yml
+│       ├── create_zabbix_conf.yml
+│       ├── install_elasticsearch.yml
+│       ├── install_filebeat.yml
+│       ├── install_kibana.yml
+│       ├── install_nginx.yml
+│       ├── install_zabbix.yml
+│       ├── install_zabbix_agent.yml
+│       └── setup_all.yml
+└── terraform/
+    ├── balancer.tf
+    ├── cloud-init/userdata.yml
+    ├── compute.tf
+    ├── network.tf
+    ├── outputs.tf
+    ├── security_groups.tf
+    ├── variables.tf
+    ├── versions.tf
+    └── zabbix_agent_sg.tf
+'''
 ## 9. Инструкция по развёртыванию
 ## 9.1. Предварительные требования
 Yandex Cloud аккаунт с квотами
