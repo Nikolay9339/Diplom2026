@@ -1,2 +1,29 @@
-# Created by venv; see https://docs.python.org/3/library/venv.html
-*
+cat > .gitignore << 'EOF'
+# Terraform
+terraform/sa-key.json
+terraform/*.tfstate
+terraform/*.tfstate.backup
+terraform/.terraform/
+terraform/.terraform.lock.hcl
+terraform/terraform.tfvars
+
+# Ansible
+ansible/inventory/hosts.ini
+ansible/inventory/hosts.yml
+
+# OS
+*.swp
+.DS_Store
+Thumbs.db
+
+# Python venv
+venv/
+.env/
+__pycache__/
+*.pyc
+EOF
+
+git rm --cached .gitignore
+git add .gitignore
+git commit -m "Fix .gitignore: replace venv default with project-specific rules"
+git push origin main
