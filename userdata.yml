@@ -1,0 +1,22 @@
+#cloud-config
+users:
+  - name: admin
+    groups: sudo
+    shell: /bin/bash
+    sudo: ['ALL=(ALL) NOPASSWD:ALL']
+    ssh_authorized_keys:
+      - ${ssh_key}
+    passwd: diplom2026
+    lock_passwd: false
+package_update: true
+packages:
+  - qemu-guest-agent
+  - openssh-server
+runcmd:
+  - systemctl enable --now qemu-guest-agent
+  - echo 'admin:diplom2026' | chpasswd
+  - install -d -m 700 -o admin -g admin /home/admin/.ssh
+  - echo "${ssh_key}" > /home/admin/.ssh/authorized_keys
+  - chmod 600 /home/admin/.ssh/authorized_keys
+  - chown admin:admin /home/admin/.ssh/authorized_keys
+  - systemctl restart ssh
