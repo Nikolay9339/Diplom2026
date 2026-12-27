@@ -20,9 +20,3 @@ venv/
 .env/
 __pycache__/
 *.pyc
-EOF
-
-# Коммитим
-git add .gitignore
-git commit -m "Fix .gitignore: correct typos and remove shell commands"
-git push origin main
